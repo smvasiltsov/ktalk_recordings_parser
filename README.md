@@ -87,3 +87,4 @@ python main.py --video_path "C:\Путь\к\вашему\видео.mp4" --dev
 *   `asr_timeline.json`: Временная шкала транскрибации аудио.
 *   `diarized_transcript.json`: Первичная диаризованная стенограмма.
 *   `final_diarized_transcript.json`: Итоговая объединенная стенограмма.
+*     
