@@ -101,6 +101,9 @@ dmypy.json
 .idea/
 .vscode/
 
+# Temporary files
+.temp/
+
 # OS-generated files
 .DS_Store
 .DS_Store?

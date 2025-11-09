@@ -4,9 +4,47 @@ from glob import glob
 from typing import List, Tuple
 from PIL import Image
 import pytesseract
+import subprocess
+import shutil
+import argparse
 
-# Set the path to the Tesseract executable
-pytesseract.pytesseract.tesseract_cmd = r'D:\Programs\Tesseract-OCR\tesseract.exe'
+
+def extract_frames(video_path: str, frames_dir: str, fps: int):
+    """
+    Extracts frames from a video file using ffmpeg.
+
+    Args:
+        video_path: Path to the video file.
+        frames_dir: Directory to save the extracted frames.
+        fps: Frames per second to extract.
+    """
+    if not shutil.which("ffmpeg"):
+        print("ffmpeg not found. Please install ffmpeg and ensure it is in your system's PATH.")
+        return
+
+    os.makedirs(frames_dir, exist_ok=True)
+    
+    # Construct the ffmpeg command
+    output_pattern = os.path.join(frames_dir, "name_%06d.jpg")
+    command = [
+        "ffmpeg",
+        "-y",
+        "-i", video_path,
+        "-vf", f"fps={fps},crop=w=in_w/3:h=in_h/11:x=in_w/3:y=in_h*5/11",
+        "-q:v", "2",
+        output_pattern
+    ]
+    
+    print("--- Step 1: Extracting frames from video ---")
+    print(f"Running command: {' '.join(command)}")
+    
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        print("Frames extracted successfully.")
+    except subprocess.CalledProcessError as e:
+        print(f"Error during frame extraction with ffmpeg:")
+        print(f"Stderr: {e.stderr}")
+        raise
 
 
 def normalize_text(text: str) -> str:
@@ -353,111 +391,139 @@ def merge_speaker_segments(diarized_transcript: List[dict]) -> List[dict]:
 
 
 if __name__ == '__main__':
+    # --- Argument Parser ---
+    parser = argparse.ArgumentParser(description="Process a video file to create a diarized transcript.")
+    parser.add_argument('--video_path', type=str, help='Absolute path to the video file to process.')
+    parser.add_argument('--dev', action='store_true', help='Enable developer mode to keep temporary files after execution.')
+    args = parser.parse_args()
+
     # --- Configuration ---
-    frames_dir = 'frames'
-    video_path = 'New recording.mp4'  # The source video file
-    FPS = 1  # Frames per second, as defined in the ffmpeg command
-    visual_timeline_json_path = 'visual_timeline.json'
-    asr_timeline_json_path = 'asr_timeline.json'
-    diarized_transcript_json_path = 'diarized_transcript.json'
-    final_diarized_transcript_json_path = 'final_diarized_transcript.json'
-    simple_txt_output_path = 'final_diarized_transcript.txt' # New output path for simple TXT
-    
-    # ASR Engine Configuration
-    ASR_ENGINE = "openai-whisper"  # Set to "faster-whisper" or "openai-whisper"
-    WHISPER_MODEL_SIZE = "turbo"  # Options: "tiny", "base", "small", "medium", "large", "large-v2"
+    # All generated files will be stored in this temporary directory
+    temp_dir = '.temp'
+    os.makedirs(temp_dir, exist_ok=True)
 
-    speaker_timeline = None
-    asr_timeline = None
+    # Determine final video path
+    video_path = args.video_path
+    if not video_path:
+        video_path = input("Please enter the absolute path to the video file: ").strip().strip('"')
 
-    # --- Steps 2-4: Visual Timeline Generation or Loading ---
-    if os.path.exists(visual_timeline_json_path):
-        print(f"--- Found '{visual_timeline_json_path}'. Loading it and skipping Steps 2-4. ---")
-        with open(visual_timeline_json_path, 'r', encoding='utf-8') as f:
-            speaker_timeline = json.load(f)
-        print(f"Loaded {len(speaker_timeline)} speaker segments.")
-    else:
-        print("--- Step 2: OCR on cropped frames ---")
-        visual_timeline = ocr_frames(frames_dir)
-        print(f"\nProcessed {len(visual_timeline)} frames with recognized text.\n")
+    # Check if the video file exists
+    while not os.path.exists(video_path):
+        print(f"Error: Video file not found at '{video_path}'.")
+        video_path = input("Please enter the correct absolute path to the video file: ").strip().strip('"')
 
-        if not visual_timeline:
-            print("OCR timeline is empty, skipping subsequent visual processing steps.")
+    # Define output paths for temporary files
+    frames_dir = os.path.join(temp_dir, 'frames')
+    visual_timeline_json_path = os.path.join(temp_dir, 'visual_timeline.json')
+    asr_timeline_json_path = os.path.join(temp_dir, 'asr_timeline.json')
+    diarized_transcript_json_path = os.path.join(temp_dir, 'diarized_transcript.json')
+    final_diarized_transcript_json_path = os.path.join(temp_dir, 'final_diarized_transcript.json')
+
+    # Define output path for the final transcript next to the original video
+    video_dir = os.path.dirname(video_path)
+    video_filename_without_ext = os.path.splitext(os.path.basename(video_path))[0]
+    simple_txt_output_path = os.path.join(video_dir, f"{video_filename_without_ext}_transcript.txt")
+
+    # --- Script Parameters ---
+    FPS = 2  # Frames per second, MUST MATCH the fps value in the ffmpeg command
+    ASR_ENGINE = "openai-whisper"  # "faster-whisper" or "openai-whisper"
+    WHISPER_MODEL_SIZE = "turbo"  # "tiny", "base", "small", "medium", "large"
+
+    # --- Main Execution Logic ---
+    try:
+        speaker_timeline = None
+        asr_timeline = None
+
+        # --- Step 1: Frame Extraction ---
+        if not os.path.exists(frames_dir) or not os.listdir(frames_dir):
+            extract_frames(video_path, frames_dir, FPS)
         else:
-            print("--- Step 3: Smoothing and Merging Timeline ---")
-            merged_timeline = smooth_and_merge_timeline(visual_timeline)
+            print(f"--- Found existing frames in '{frames_dir}'. Skipping Step 1. ---")
 
-            # Convert frame-based timeline to time-based
-            speaker_timeline = []
-            for start_frame, end_frame, speaker in merged_timeline:
-                speaker_timeline.append({
-                    "start_time": round(start_frame / FPS, 2),
-                    "end_time": round(end_frame / FPS, 2),
-                    "speaker": speaker
-                })
+        # --- Steps 2-4: Visual Timeline Generation or Loading ---
+        if os.path.exists(visual_timeline_json_path):
+            print(f"--- Found '{visual_timeline_json_path}'. Loading it and skipping Steps 2-4. ---")
+            with open(visual_timeline_json_path, 'r', encoding='utf-8') as f:
+                speaker_timeline = json.load(f)
+            print(f"Loaded {len(speaker_timeline)} speaker segments.")
+        else:
+            print("\n--- Step 2: OCR on cropped frames ---")
+            visual_timeline = ocr_frames(frames_dir)
+            print(f"\nProcessed {len(visual_timeline)} frames with recognized text.\n")
 
-            print("\n--- Step 4: Exporting Visual Timeline ---")
-            export_timeline_to_json(speaker_timeline, visual_timeline_json_path)
+            if not visual_timeline:
+                print("OCR timeline is empty, skipping subsequent visual processing steps.")
+            else:
+                print("--- Step 3: Smoothing and Merging Timeline ---")
+                merged_timeline = smooth_and_merge_timeline(visual_timeline)
 
-    # --- Verification of Speaker Timeline ---
-    if speaker_timeline:
-        print("\n--- Speaker Timeline Ready ---")
-        for segment in speaker_timeline:
-            print(f"{segment['start_time']:.2f}s - {segment['end_time']:.2f}s: {segment['speaker']}")
+                speaker_timeline = []
+                for start_frame, end_frame, speaker in merged_timeline:
+                    speaker_timeline.append({
+                        "start_time": round(start_frame / FPS, 2),
+                        "end_time": round(end_frame / FPS, 2),
+                        "speaker": speaker
+                    })
 
-    # --- Step 5: ASR (Whisper) ---
-    print("\n--- Step 5: Audio Transcription (ASR) ---")
-    if os.path.exists(asr_timeline_json_path):
-        print(f"--- Found '{asr_timeline_json_path}'. Loading it and skipping ASR. ---")
-        with open(asr_timeline_json_path, 'r', encoding='utf-8') as f:
-            asr_timeline = json.load(f)
-        print(f"Loaded {len(asr_timeline)} ASR segments.")
-    elif os.path.exists(video_path):
-        transcribe_audio(video_path, asr_timeline_json_path, ASR_ENGINE, WHISPER_MODEL_SIZE)
-        # Reload asr_timeline after transcription
+                print("\n--- Step 4: Exporting Visual Timeline ---")
+                export_timeline_to_json(speaker_timeline, visual_timeline_json_path)
+
+        # --- Verification of Speaker Timeline ---
+        if speaker_timeline:
+            print("\n--- Speaker Timeline Ready ---")
+            for segment in speaker_timeline:
+                print(f"{segment['start_time']:.2f}s - {segment['end_time']:.2f}s: {segment['speaker']}")
+
+        # --- Step 5: Audio Transcription (ASR) ---
+        print("\n--- Step 5: Audio Transcription (ASR) ---")
         if os.path.exists(asr_timeline_json_path):
+            print(f"--- Found '{asr_timeline_json_path}'. Loading it and skipping ASR. ---")
             with open(asr_timeline_json_path, 'r', encoding='utf-8') as f:
                 asr_timeline = json.load(f)
-    else:
-        print(f"Video file not found at '{video_path}'. Please make sure it is in the root directory.")
+            print(f"Loaded {len(asr_timeline)} ASR segments.")
+        else:
+            transcribe_audio(video_path, asr_timeline_json_path, ASR_ENGINE, WHISPER_MODEL_SIZE)
+            if os.path.exists(asr_timeline_json_path):
+                with open(asr_timeline_json_path, 'r', encoding='utf-8') as f:
+                    asr_timeline = json.load(f)
 
-    # --- Step 6: Matching ASR segments with Speaker Timeline ---
-    if speaker_timeline and asr_timeline:
-        print("\n--- Step 6: Matching ASR segments to Speakers ---")
-        diarized_transcript = match_asr_to_speakers(asr_timeline, speaker_timeline)
+        # --- Step 6: Matching ASR segments with Speaker Timeline ---
+        if speaker_timeline and asr_timeline:
+            print("\n--- Step 6: Matching ASR segments to Speakers ---")
+            diarized_transcript = match_asr_to_speakers(asr_timeline, speaker_timeline)
+            with open(diarized_transcript_json_path, 'w', encoding='utf-8') as f:
+                json.dump(diarized_transcript, f, ensure_ascii=False, indent=4)
+            print(f"Diarized transcript successfully exported to {diarized_transcript_json_path}")
 
-        with open(diarized_transcript_json_path, 'w', encoding='utf-8') as f:
-            json.dump(diarized_transcript, f, ensure_ascii=False, indent=4)
-        print(f"Diarized transcript successfully exported to {diarized_transcript_json_path}")
+            # --- Step 7: Handling UNKNOWN speakers ---
+            print("\n--- Step 7: Handling UNKNOWN speakers ---")
+            diarized_transcript = handle_unknown_speakers(diarized_transcript)
 
-        print("\n--- Diarized Transcript Preview (first 10 segments) ---")
-        for segment in diarized_transcript[:10]: # Print first 10 segments for preview
-            print(f"[{segment['start']:.2f}s -> {segment['end']:.2f}s] {segment['speaker']}: {segment['text']}")
-        if len(diarized_transcript) > 10:
-            print("... (truncated for brevity)")
+            # --- Step 8: Merging consecutive speaker segments ---
+            print("\n--- Step 8: Merging Consecutive Speaker Segments ---")
+            final_diarized_transcript = merge_speaker_segments(diarized_transcript)
+            with open(final_diarized_transcript_json_path, 'w', encoding='utf-8') as f:
+                json.dump(final_diarized_transcript, f, ensure_ascii=False, indent=4)
+            print(f"Final merged transcript successfully exported to {final_diarized_transcript_json_path}")
 
-        # --- Step 6.5: Handling UNKNOWN speakers ---
-        print("\n--- Step 6.5: Handling UNKNOWN speakers ---")
-        diarized_transcript = handle_unknown_speakers(diarized_transcript)
-        print("Finished handling UNKNOWN speakers.")
+            # --- Step 9: Exporting to simple TXT format ---
+            print("\n--- Step 9: Exporting to simple TXT format ---")
+            export_to_simple_txt(final_diarized_transcript, simple_txt_output_path)
 
-        # --- Step 7: Merging consecutive speaker segments ---
-        print("\n--- Step 7: Merging Consecutive Speaker Segments ---")
-        final_diarized_transcript = merge_speaker_segments(diarized_transcript)
+            print("\n--- Final Merged Transcript Preview ---")
+            for segment in final_diarized_transcript[:10]:
+                print(f"[{segment['start']:.2f}s -> {segment['end']:.2f}s] {segment['speaker']}: {segment['text']}")
+            if len(final_diarized_transcript) > 10:
+                print("... (truncated for brevity)")
+        else:
+            print("\nSkipping further steps: Both speaker timeline and ASR timeline are required.")
 
-        with open(final_diarized_transcript_json_path, 'w', encoding='utf-8') as f:
-            json.dump(final_diarized_transcript, f, ensure_ascii=False, indent=4)
-        print(f"Final merged transcript successfully exported to {final_diarized_transcript_json_path}")
-
-        # --- Step 8: Exporting to simple TXT format ---
-        print("\n--- Step 8: Exporting to simple TXT format ---")
-        export_to_simple_txt(final_diarized_transcript, simple_txt_output_path)
-
-        print("\n--- Final Merged Transcript Preview (first 10 segments) ---")
-        for segment in final_diarized_transcript[:10]: # Print first 10 segments for preview
-            print(f"[{segment['start']:.2f}s -> {segment['end']:.2f}s] {segment['speaker']}: {segment['text']}")
-        if len(final_diarized_transcript) > 10:
-            print("... (truncated for brevity)")
-
-    else:
-        print("Skipping Step 6 & 7: Both speaker timeline and ASR timeline are required.")
+    finally:
+        # --- Final Cleanup ---
+        if not args.dev:
+            if os.path.exists(temp_dir):
+                print(f"\n--- Cleaning up temporary files in '{temp_dir}' ---")
+                shutil.rmtree(temp_dir)
+                print("Cleanup complete.")
+        else:
+            print(f"\n--- Developer mode enabled. Temporary files in '{temp_dir}' were not deleted. ---")
