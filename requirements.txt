@@ -3,3 +3,6 @@ pytesseract
 faster-whisper
 openai-whisper
 torch
+opencv-python
+numpy
+typer

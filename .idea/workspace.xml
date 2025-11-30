@@ -4,7 +4,14 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="54afe8c0-c05f-448b-ada2-e0696bcecb21" name="Changes" comment="Ready project" />
+    <list default="true" id="54afe8c0-c05f-448b-ada2-e0696bcecb21" name="Changes" comment="Testing participant_detector">
+      <change afterPath="$PROJECT_DIR$/find_name.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/find_name_README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/requirements.txt" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -20,12 +27,12 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
-  <component name="GithubPullRequestsUISettings"><![CDATA[{
-  "selectedUrlAndAccountId": {
-    "url": "https://github.com/smvasiltsov/kontur_talk_transcriber",
-    "accountId": "6782e711-c3a6-406c-8734-697470fdfe71"
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/smvasiltsov/kontur_talk_transcriber&quot;,
+    &quot;accountId&quot;: &quot;6782e711-c3a6-406c-8734-697470fdfe71&quot;
   }
-}]]></component>
+}</component>
   <component name="ProjectColorInfo">{
   &quot;associatedIndex&quot;: 3
 }</component>
@@ -47,6 +54,9 @@
   }
 }</component>
   <component name="RecentsManager">
+    <key name="CopyFile.RECENT_KEYS">
+      <recent name="D:\AI\ktalk_recordings_parser" />
+    </key>
     <key name="MoveFile.RECENT_KEYS">
       <recent name="D:\AI\ktalk_recordings_parser\2025_10_29" />
     </key>
